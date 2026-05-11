@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Event Manager</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; background: #f5f5f5; }
+  h1 { text-align: center; color: #333; }
+  .card { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+  input, textarea { width: 100%; padding: 8px; margin: 6px 0 12px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+  button { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+  .btn-blue  { background: #007bff; color: white; }
+  .btn-green { background: #28a745; color: white; }
+  .btn-red   { background: #dc3545; color: white; }
+  .btn-gray  { background: #6c757d; color: white; }
+  .error { color: red; font-size: 13px; margin-top: -10px; margin-bottom: 8px; display: none; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 10px; border: 1px solid #ddd; text-align: left; font-size: 14px; }
+  th { background: #007bff; color: white; }
+  tr:nth-child(even) { background: #f9f9f9; }
+  #auth-section, #app-section { display: none; }
+  .row { display: flex; gap: 12px; }
+  .row > div { flex: 1; }
+  #msg { text-align:center; padding: 8px; border-radius: 4px; margin-bottom: 12px; display: none; }
+  .msg-ok  { background: #d4edda; color: #155724; }
+  .msg-err { background: #f8d7da; color: #721c24; }
+</style>
+</head>
+<body>
+
+<h1>Event Manager</h1>
+<div id="msg"></div>
+
+<!-- AUTH VIEW -->
+<div id="auth-section">
+  <div class="card">
+    <h2>Login</h2>
+    <label>Username</label>
+    <input id="u" placeholder="Username">
+    <div class="error" id="u-err">Username required.</div>
+    <label>Password</label>
+    <input id="p" type="password" placeholder="Password">
+    <div class="error" id="p-err">Password required.</div>
+    <button class="btn-blue" onclick="AuthController.login()">Login</button>
+    &nbsp;<small>Demo: <b>admin</b> / <b>pass123</b></small>
+  </div>
+</div>
+
+<!-- APP VIEW -->
+<div id="app-section">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <span>Logged in as <b id="who"></b></span>
+    <button class="btn-gray" onclick="AuthController.logout()">Logout</button>
+  </div>
+
+  <!-- Add / Edit Form -->
+  <div class="card">
+    <h2 id="form-heading">Add Event</h2>
+    <input type="hidden" id="edit-id">
+    <label>Title *</label>
+    <input id="f-title" placeholder="Event title">
+    <div class="error" id="e-title">Title is required.</div>
+    <label>Description *</label>
+    <textarea id="f-desc" rows="3" placeholder="Event description"></textarea>
+    <div class="error" id="e-desc">Description is required.</div>
+    <div class="row">
+      <div>
+        <label>Date *</label>
+        <input id="f-date" type="date">
+        <div class="error" id="e-date">Date is required.</div>
+      </div>
+      <div>
+        <label>Time *</label>
+        <input id="f-time" type="time">
+        <div class="error" id="e-time">Time is required.</div>
+      </div>
+    </div>
+    <label>Location *</label>
+    <input id="f-loc" placeholder="Event location">
+    <div class="error" id="e-loc">Location is required.</div>
+    <button class="btn-green" onclick="EventController.submit()">Save Event</button>
+    &nbsp;
+    <button class="btn-gray" onclick="EventController.reset()" id="cancel-btn" style="display:none">Cancel</button>
+  </div>
+
+  <!-- Event List -->
+  <div class="card">
+    <h2>All Events</h2>
+    <div id="list"></div>
+  </div>
+</div>
+
+<script>
+// ══ MODEL ══
+const AuthModel = {
+  users: [{ u: 'admin', p: 'pass123' }],
+  login(u, p) {
+    if (this.users.find(x => x.u === u && x.p === p)) {
+      sessionStorage.setItem('user', u); return true;
+    }
+    return false;
+  },
+  logout()     { sessionStorage.removeItem('user'); },
+  isLoggedIn() { return !!sessionStorage.getItem('user'); },
+  current()    { return sessionStorage.getItem('user'); }
+};
+
+const EventModel = {
+  getAll()      { return JSON.parse(localStorage.getItem('events') || '[]'); },
+  save(arr)     { localStorage.setItem('events', JSON.stringify(arr)); },
+  add(ev)       { const a = this.getAll(); a.push({ id: Date.now(), ...ev }); this.save(a); },
+  update(id,ev) { this.save(this.getAll().map(e => e.id === id ? { ...e, ...ev } : e)); },
+  delete(id)    { this.save(this.getAll().filter(e => e.id !== id)); },
+  getById(id)   { return this.getAll().find(e => e.id === id); }
+};
+
+// ══ CONTROLLERS ══
+const AuthController = {
+  login() {
+    const u = document.getElementById('u').value.trim();
+    const p = document.getElementById('p').value.trim();
+    showErr('u-err', !u); showErr('p-err', !p);
+    if (!u || !p) return;
+    if (!AuthModel.login(u, p)) { showMsg('Invalid username or password.', false); return; }
+    showMsg('Welcome, ' + u + '!', true);
+    AppView.show();
+  },
+  logout() { AuthModel.logout(); AppView.showAuth(); showMsg('Logged out.', true); }
+};
+
+const EventController = {
+  submit() {
+    const title = document.getElementById('f-title').value.trim();
+    const desc  = document.getElementById('f-desc').value.trim();
+    const date  = document.getElementById('f-date').value;
+    const time  = document.getElementById('f-time').value;
+    const loc   = document.getElementById('f-loc').value.trim();
+    const id    = document.getElementById('edit-id').value;
+    showErr('e-title', !title); showErr('e-desc', !desc);
+    showErr('e-date',  !date);  showErr('e-time', !time); showErr('e-loc', !loc);
+    if (!title || !desc || !date || !time || !loc) return;
+    if (id) { EventModel.update(Number(id), {title,desc,date,time,loc}); showMsg('Event updated!', true); }
+    else    { EventModel.add({title,desc,date,time,loc}); showMsg('Event added!', true); }
+    this.reset(); EventView.renderList();
+  },
+  edit(id) {
+    const e = EventModel.getById(id);
+    document.getElementById('f-title').value = e.title;
+    document.getElementById('f-desc').value  = e.desc;
+    document.getElementById('f-date').value  = e.date;
+    document.getElementById('f-time').value  = e.time;
+    document.getElementById('f-loc').value   = e.loc;
+    document.getElementById('edit-id').value = id;
+    document.getElementById('form-heading').textContent = 'Edit Event';
+    document.getElementById('cancel-btn').style.display = 'inline';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  },
+  delete(id) {
+    if (!confirm('Delete this event?')) return;
+    EventModel.delete(id); showMsg('Event deleted.', true); EventView.renderList();
+  },
+  reset() {
+    ['f-title','f-desc','f-date','f-time','f-loc','edit-id'].forEach(i => document.getElementById(i).value = '');
+    document.getElementById('form-heading').textContent = 'Add Event';
+    document.getElementById('cancel-btn').style.display = 'none';
+    ['e-title','e-desc','e-date','e-time','e-loc'].forEach(i => showErr(i, false));
+  }
+};
+
+// ══ VIEW ══
+const AppView = {
+  show() {
+    document.getElementById('auth-section').style.display = 'none';
+    document.getElementById('app-section').style.display = 'block';
+    document.getElementById('who').textContent = AuthModel.current();
+    EventView.renderList();
+  },
+  showAuth() {
+    document.getElementById('auth-section').style.display = 'block';
+    document.getElementById('app-section').style.display = 'none';
+    document.getElementById('u').value = document.getElementById('p').value = '';
+  }
+};
+
+const EventView = {
+  renderList() {
+    const events = EventModel.getAll();
+    const list = document.getElementById('list');
+    if (!events.length) { list.innerHTML = '<p style="color:#888">No events yet. Add one above!</p>'; return; }
+    list.innerHTML = `<table>
+      <tr><th>Title</th><th>Description</th><th>Date</th><th>Time</th><th>Location</th><th>Actions</th></tr>
+      ${events.map(e => `<tr>
+        <td>${esc(e.title)}</td><td>${esc(e.desc)}</td>
+        <td>${e.date}</td><td>${e.time}</td><td>${esc(e.loc)}</td>
+        <td>
+          <button class="btn-blue" onclick="EventController.edit(${e.id})">Edit</button>&nbsp;
+          <button class="btn-red"  onclick="EventController.delete(${e.id})">Delete</button>
+        </td></tr>`).join('')}
+    </table>`;
+  }
+};
+
+// ══ HELPERS ══
+function showErr(id, show) { document.getElementById(id).style.display = show ? 'block' : 'none'; }
+function showMsg(text, ok) {
+  const m = document.getElementById('msg');
+  m.textContent = text; m.className = ok ? 'msg-ok' : 'msg-err'; m.style.display = 'block';
+  setTimeout(() => m.style.display = 'none', 3000);
+}
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ══ INIT ══
+AuthModel.isLoggedIn() ? AppView.show() : AppView.showAuth();
+</script>
+</body>
+</html>
